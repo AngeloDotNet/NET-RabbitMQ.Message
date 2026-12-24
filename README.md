@@ -4,13 +4,13 @@ A .NET library for working with RabbitMQ messaging.
 
 ## 🏷️ Introduction
 
-This is a fork of the [WhiteRabbit.Messaging](https://github.com/marcominerva/QueueMessaging) library developed by Marco Minerva with RabbitMQ, without Azure Service Bus and made available for .NET versions equal to or higher than 7
+This is a fork of the [WhiteRabbit.Messaging](https://github.com/marcominerva/QueueMessaging) library developed by Marco Minerva with RabbitMQ, without Azure Service Bus and targeting .NET 10
 
 ## 🛠️ Installation
 
 ### Prerequisites
 
-- Latest versions of .NET 7.0 SDK / .NET 8.0 SDK / .NET 9.0 SDK / .NET 10 SDK
+- .NET 10 SDK or later
 - RabbitMQ instance ([getting started](https://www.rabbitmq.com/)) or in Docker version ([example](https://github.com/AngeloDotNet/Docker.Application/tree/main/Rabbit-MQ))
 
 ### Setup
