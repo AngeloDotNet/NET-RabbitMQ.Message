@@ -70,12 +70,12 @@ internal class QueueListener<T> : BackgroundService where T : class
     /// - Deserializes the incoming message body to <typeparamref name="T"/> using configured JSON options.
     /// - Creates a scoped <see cref="IServiceScope"/> to resolve an <see cref="IMessageReceiver{T}"/>.
     /// - Invokes <see cref="IMessageReceiver{T}.ReceiveAsync(T, CancellationToken)"/>.
-    /// - Acknowledges the message via <see cref="MessageManager.MarkAsComplete"/> on success or rejects it via <see cref="MessageManager.MarkAsRejected"/> on failure.
+    /// - Acknowledges the message via <see cref="MessageManager.MarkAsCompleteAsync"/> on success or rejects it via <see cref="MessageManager.MarkAsRejectedAsync"/> on failure.
     /// </summary>
     /// <param name="stoppingToken">Token that signals the listener to stop processing.</param>
-    /// <returns>A completed <see cref="Task"/> once the consumer has been registered. Message processing continues via the consumer callback.</returns>
+    /// <returns>A <see cref="Task"/> that completes once the consumer has been registered. Message processing continues via the consumer callback.</returns>
     /// <exception cref="OperationCanceledException">Thrown if <paramref name="stoppingToken"/> requests cancellation before or during execution.</exception>
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         stoppingToken.ThrowIfCancellationRequested();
 
@@ -92,21 +92,19 @@ internal class QueueListener<T> : BackgroundService where T : class
 
                 await receiver.ReceiveAsync(response!, stoppingToken);
 
-                messageManager.MarkAsComplete(message);
+                await messageManager.MarkAsCompleteAsync(message);
                 logger.LogDebug("Message processed");
             }
             catch (Exception ex)
             {
-                messageManager.MarkAsRejected(message);
                 logger.LogError(ex, "Unexpected error while processing message");
+                await messageManager.MarkAsRejectedAsync(message);
             }
 
             stoppingToken.ThrowIfCancellationRequested();
         };
 
-        messageManager.Channel.BasicConsumeAsync(queueName, false, null!, false, false, null, consumer, stoppingToken);
-
-        return Task.CompletedTask;
+        await messageManager.Channel.BasicConsumeAsync(queueName, false, null!, false, false, null, consumer, stoppingToken);
     }
 
     /// <summary>

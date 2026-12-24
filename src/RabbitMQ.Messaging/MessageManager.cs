@@ -54,14 +54,15 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
         var factory = new ConnectionFactory { Uri = new Uri(messageManagerSettings.ConnectionString) };
 
         Connection = factory.CreateConnectionAsync().GetAwaiter().GetResult();
-        Channel = Connection.CreateChannelAsync().GetAwaiter().GetResult();
+        var channelOptions = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
+        Channel = Connection.CreateChannelAsync(channelOptions).GetAwaiter().GetResult();
 
         if (messageManagerSettings.QueuePrefetchCount > 0)
         {
-            Channel.BasicQosAsync(0, messageManagerSettings.QueuePrefetchCount, false);
+            Channel.BasicQosAsync(0, messageManagerSettings.QueuePrefetchCount, false).GetAwaiter().GetResult();
         }
 
-        Channel.ExchangeDeclareAsync(messageManagerSettings.ExchangeName, ExchangeType.Direct, durable: true);
+        Channel.ExchangeDeclareAsync(messageManagerSettings.ExchangeName, ExchangeType.Direct, durable: true).GetAwaiter().GetResult();
 
         foreach (var (queue, args)
             in from (string Name, Type Type) queue in queueSettings.Queues
@@ -71,8 +72,8 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
                }
                select (queue, args))
         {
-            Channel.QueueDeclareAsync(queue.Name, durable: true, exclusive: false, autoDelete: false, args);
-            Channel.QueueBindAsync(queue.Name, messageManagerSettings.ExchangeName, queue.Name, null);
+            Channel.QueueDeclareAsync(queue.Name, durable: true, exclusive: false, autoDelete: false, args).GetAwaiter().GetResult();
+            Channel.QueueBindAsync(queue.Name, messageManagerSettings.ExchangeName, queue.Name, null).GetAwaiter().GetResult();
         }
 
         this.messageManagerSettings = messageManagerSettings;
@@ -87,7 +88,7 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
     /// <typeparam name="T">The CLR type of the message to publish.</typeparam>
     /// <param name="message">The message instance to serialize and publish. Must be a reference type.</param>
     /// <param name="priority">Message priority (converted to a byte). Defaults to 1. Valid range is 0-255, but effective range depends on queue configuration.</param>
-    /// <returns>A completed <see cref="Task"/> once the publish call has been issued.</returns>
+    /// <returns>A <see cref="Task"/> that completes when the broker has confirmed the message.</returns>
     /// <remarks>
     /// The method looks up the routing key by matching the message CLR type to the configured queues.
     /// If no matching queue is found, a <see cref="InvalidOperationException"/> may be thrown by the LINQ lookup.
@@ -107,14 +108,14 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
     /// <param name="body">The message body to publish.</param>
     /// <param name="routingKey">The routing key (usually the queue name) to which the message will be routed.</param>
     /// <param name="priority">Message priority (converted to a byte). Defaults to 1.</param>
-    /// <returns>A completed <see cref="Task"/> once the publish call has been issued.</returns>
+    /// <returns>A <see cref="Task"/> that completes when the broker has confirmed the message.</returns>
     /// <remarks>
     /// The message is published with persistent delivery mode and the provided priority.
-    /// The <c>mandatory</c> flag is set to <c>true</c> when calling <see cref="IChannel.BasicPublishAsync"/>,
-    /// which means the broker will return unroutable messages if they cannot be routed.
-    /// Exceptions from the client library may be thrown for connection/channel issues.
+    /// Publisher confirmations are enabled on the channel and the <c>mandatory</c> flag is set to <c>true</c>,
+    /// so a <c>PublishException</c> is thrown if the broker rejects the message or cannot route it.
+    /// Exceptions from the client library may also be thrown for connection/channel issues.
     /// </remarks>
-    private Task PublishAsync(ReadOnlyMemory<byte> body, string routingKey, int priority = 1)
+    private async Task PublishAsync(ReadOnlyMemory<byte> body, string routingKey, int priority = 1)
     {
         var props = new BasicProperties
         {
@@ -122,9 +123,7 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
             Priority = Convert.ToByte(priority)
         };
 
-        Channel.BasicPublishAsync(messageManagerSettings.ExchangeName, routingKey, true, props, body);
-
-        return Task.CompletedTask;
+        await Channel.BasicPublishAsync(messageManagerSettings.ExchangeName, routingKey, true, props, body).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -135,7 +134,7 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
     /// This forwards the acknowledgement to the channel via <see cref="IChannel.BasicAckAsync"/>.
     /// Any exceptions from the client will propagate to the caller.
     /// </remarks>
-    public void MarkAsComplete(BasicDeliverEventArgs message) => Channel.BasicAckAsync(message.DeliveryTag, false);
+    public Task MarkAsCompleteAsync(BasicDeliverEventArgs message) => Channel.BasicAckAsync(message.DeliveryTag, false).AsTask();
 
     /// <summary>
     /// Rejects the specified delivered message without requeueing.
@@ -145,7 +144,7 @@ internal class MessageManager : IMessageSender, IAsyncDisposable
     /// This forwards the rejection to the channel via <see cref="IChannel.BasicRejectAsync"/> with <c>requeue=false</c>.
     /// Any exceptions from the client will propagate to the caller.
     /// </remarks>
-    public void MarkAsRejected(BasicDeliverEventArgs message) => Channel.BasicRejectAsync(message.DeliveryTag, false);
+    public Task MarkAsRejectedAsync(BasicDeliverEventArgs message) => Channel.BasicRejectAsync(message.DeliveryTag, false).AsTask();
 
     /// <summary>
     /// Asynchronously disposes the channel and connection managed by this instance.

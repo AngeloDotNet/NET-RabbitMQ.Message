@@ -21,6 +21,7 @@ public interface IMessageSender
     /// </returns>
     /// <remarks>
     /// Implementations should honor the <paramref name="priority"/> where the transport supports it.
+    /// The returned task completes once the broker has confirmed the message.
     /// Exceptions thrown from this method typically indicate unrecoverable publish failures; callers or hosting
     /// infrastructure may choose to retry on transient errors.
     /// </remarks>
